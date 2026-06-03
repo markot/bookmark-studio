@@ -9,6 +9,7 @@ import { PrismaModule } from "./prisma/prisma.module";
 import { RedisModule } from "./redis/redis.module";
 import { EmailModule } from "./email/email.module";
 import { AuthModule } from "./auth/auth.module";
+import { UsersModule } from "./users/users.module";
 import { configuration } from "./config/configuration";
 import { envSchema } from "./config/env.schema";
 
@@ -31,6 +32,7 @@ import { envSchema } from "./config/env.schema";
     RedisModule,
     EmailModule,
     AuthModule,
+    UsersModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
