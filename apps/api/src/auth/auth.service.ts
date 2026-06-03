@@ -109,6 +109,53 @@ export class AuthService {
     return { status: "OK" };
   }
 
+  async forgotPassword(email: string): Promise<{ status: "OK" }> {
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (user && user.emailVerified && user.status === "ACTIVE") {
+      const code = generateOtpCode();
+      const codeHash = await hashOtpCode(code);
+      await this.prisma.emailOtp.create({
+        data: {
+          userId: user.id,
+          codeHash,
+          purpose: "PASSWORD_RESET",
+          expiresAt: new Date(Date.now() + 15 * 60_000),
+        },
+      });
+      await this.email.sendOtp(email, code, "PASSWORD_RESET");
+    }
+    return { status: "OK" };
+  }
+
+  async resetPassword(email: string, code: string, newPassword: string): Promise<{ status: "OK" }> {
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user) throw new BadRequestException({ code: "INVALID_OTP" });
+
+    const otp = await this.prisma.emailOtp.findFirst({
+      where: { userId: user.id, purpose: "PASSWORD_RESET", usedAt: null },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!otp) throw new BadRequestException({ code: "INVALID_OTP" });
+    if (otp.expiresAt < new Date()) throw new BadRequestException({ code: "OTP_EXPIRED" });
+    if (otp.attempts >= 5) throw new BadRequestException({ code: "TOO_MANY_ATTEMPTS" });
+    const ok = await verifyOtpCode(otp.codeHash, code);
+    if (!ok) {
+      await this.prisma.emailOtp.update({ where: { id: otp.id }, data: { attempts: { increment: 1 } } });
+      throw new BadRequestException({ code: "INVALID_OTP" });
+    }
+
+    const pepper = this.config.get<string>("argon2Pepper")!;
+    const newHash = await hashPassword(newPassword, pepper);
+
+    await this.prisma.$transaction([
+      this.prisma.emailOtp.update({ where: { id: otp.id }, data: { usedAt: new Date() } }),
+      this.prisma.user.update({ where: { id: user.id }, data: { passwordHash: newHash } }),
+      this.prisma.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+      this.prisma.auditEvent.create({ data: { userId: user.id, eventType: "PASSWORD_RESET" } }),
+    ]);
+    return { status: "OK" };
+  }
+
   private async issueTokens(userId: string, email: string, plan: "FREE" | "PREMIUM", deviceLabel?: string): Promise<{ accessToken: string; refreshToken: string }> {
     const pepper = this.config.get<string>("argon2Pepper")!;
     const accessToken = await this.jwt.signAccess({ sub: userId, email, plan });
