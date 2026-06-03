@@ -1,0 +1,263 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+}
+
+enum UserPlan {
+  FREE
+  PREMIUM
+}
+
+enum OtpPurpose {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  EMAIL_CHANGE
+}
+
+enum DeviceKind {
+  EXTENSION
+  WEB
+}
+
+enum Browser {
+  CHROME
+  BRAVE
+  EDGE
+  OPERA
+  FIREFOX
+  SAFARI
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  REFUNDED
+}
+
+enum SyncEntityType {
+  BOOKMARK
+  COLLECTION
+  BOOKMARK_COLLECTION
+}
+
+enum SyncOp {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+model User {
+  id            String       @id @default(uuid()) @db.Uuid
+  email         String       @unique
+  passwordHash  String       @map("password_hash")
+  emailVerified Boolean      @default(false) @map("email_verified")
+  status        UserStatus   @default(ACTIVE)
+  plan          UserPlan     @default(FREE)
+  phone         String?
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+  deletedAt     DateTime?    @map("deleted_at")
+  vaultKey      VaultKey?
+  sessions      Session[]
+  emailOtps     EmailOtp[]
+  collections   Collection[]
+  bookmarks     Bookmark[]
+  devices       Device[]
+  payments      Payment[]
+  auditEvents   AuditEvent[]
+  syncLogs      SyncLog[]
+
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model VaultKey {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @unique @map("user_id") @db.Uuid
+  wrappedKey String    @map("wrapped_key")
+  kdfParams  Json      @map("kdf_params")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+  user       User      @relation(fields: [userId], references: [id])
+
+  @@map("vault_keys")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @map("refresh_token_hash")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  deviceLabel      String?   @map("device_label")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+  user             User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, revokedAt])
+  @@map("sessions")
+}
+
+model EmailOtp {
+  id        String     @id @default(uuid()) @db.Uuid
+  userId    String     @map("user_id") @db.Uuid
+  codeHash  String     @map("code_hash")
+  purpose   OtpPurpose
+  expiresAt DateTime   @map("expires_at")
+  attempts  Int        @default(0)
+  usedAt    DateTime?  @map("used_at")
+  meta      Json?
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+  deletedAt DateTime?  @map("deleted_at")
+  user      User       @relation(fields: [userId], references: [id])
+
+  @@index([userId, purpose, usedAt])
+  @@map("email_otps")
+}
+
+model Collection {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  userId              String                 @map("user_id") @db.Uuid
+  name                String
+  icon                String?
+  color               String?
+  sortOrder           Int                    @default(0) @map("sort_order")
+  createdAt           DateTime               @default(now()) @map("created_at")
+  updatedAt           DateTime               @updatedAt @map("updated_at")
+  deletedAt           DateTime?              @map("deleted_at")
+  user                User                   @relation(fields: [userId], references: [id])
+  bookmarkCollections BookmarkCollection[]
+  syncTargets         CollectionSyncTarget[]
+  syncLogs            SyncLog[]
+
+  @@index([userId, deletedAt])
+  @@map("collections")
+}
+
+model Bookmark {
+  id                  String               @id @default(uuid()) @db.Uuid
+  userId              String               @map("user_id") @db.Uuid
+  encryptedPayload    String               @map("encrypted_payload")
+  urlHash             String               @map("url_hash")
+  lastVisitedAt       DateTime?            @map("last_visited_at")
+  lastCheckedAt       DateTime?            @map("last_checked_at")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  deletedAt           DateTime?            @map("deleted_at")
+  user                User                 @relation(fields: [userId], references: [id])
+  bookmarkCollections BookmarkCollection[]
+
+  @@index([userId, deletedAt])
+  @@index([userId, urlHash])
+  @@map("bookmarks")
+}
+
+model BookmarkCollection {
+  id           String     @id @default(uuid()) @db.Uuid
+  bookmarkId   String     @map("bookmark_id") @db.Uuid
+  collectionId String     @map("collection_id") @db.Uuid
+  sortOrder    Int        @default(0) @map("sort_order")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  deletedAt    DateTime?  @map("deleted_at")
+  bookmark     Bookmark   @relation(fields: [bookmarkId], references: [id])
+  collection   Collection @relation(fields: [collectionId], references: [id])
+
+  @@unique([bookmarkId, collectionId])
+  @@index([collectionId, deletedAt])
+  @@map("bookmark_collections")
+}
+
+model CollectionSyncTarget {
+  id           String     @id @default(uuid()) @db.Uuid
+  collectionId String     @map("collection_id") @db.Uuid
+  browser      Browser
+  profileLabel String?    @map("profile_label")
+  isActive     Boolean    @default(true) @map("is_active")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  deletedAt    DateTime?  @map("deleted_at")
+  collection   Collection @relation(fields: [collectionId], references: [id])
+
+  @@index([collectionId, isActive])
+  @@map("collection_sync_targets")
+}
+
+model Device {
+  id         String     @id @default(uuid()) @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  kind       DeviceKind
+  browser    Browser?
+  lastSeenAt DateTime   @map("last_seen_at")
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+  deletedAt  DateTime?  @map("deleted_at")
+  user       User       @relation(fields: [userId], references: [id])
+
+  @@unique([userId, kind, browser])
+  @@index([userId, deletedAt])
+  @@map("devices")
+}
+
+model SyncLog {
+  id           String         @id @default(uuid()) @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  collectionId String         @map("collection_id") @db.Uuid
+  entityType   SyncEntityType @map("entity_type")
+  entityId     String         @map("entity_id") @db.Uuid
+  op           SyncOp
+  lamportTs    BigInt         @map("lamport_ts")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  deletedAt    DateTime?      @map("deleted_at")
+  user         User           @relation(fields: [userId], references: [id])
+  collection   Collection     @relation(fields: [collectionId], references: [id])
+
+  @@index([collectionId, lamportTs])
+  @@map("sync_log")
+}
+
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  userId          String        @map("user_id") @db.Uuid
+  stripePaymentId String        @unique @map("stripe_payment_id")
+  amount          Int
+  currency        String
+  status          PaymentStatus
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  deletedAt       DateTime?     @map("deleted_at")
+  user            User          @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("payments")
+}
+
+model AuditEvent {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  eventType String    @map("event_type")
+  ip        String?
+  userAgent String?   @map("user_agent")
+  detail    Json?
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, eventType])
+  @@map("audit_events")
+}

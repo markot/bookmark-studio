@@ -9,14 +9,19 @@
     "test": "jest",
     "test:integration": "jest --config jest.integration.config.cjs --runInBand",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint \"{src,test}/**/*.ts\""
+    "lint": "eslint \"{src,test}/**/*.ts\"",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:deploy": "prisma migrate deploy"
   },
   "dependencies": {
+    "@booksync/crypto": "workspace:*",
+    "@booksync/shared": "workspace:*",
     "@nestjs/common": "^10.4.4",
     "@nestjs/core": "^10.4.4",
     "@nestjs/platform-express": "^10.4.4",
-    "@booksync/shared": "workspace:*",
-    "@booksync/crypto": "workspace:*",
+    "@prisma/client": "^5.20.0",
+    "prisma": "^5.20.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },
