@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { AppController } from "./app.controller";
 import { PrismaModule } from "./prisma/prisma.module";
+import { EmailModule } from "./email/email.module";
 import { configuration } from "./config/configuration";
 import { envSchema } from "./config/env.schema";
 
@@ -14,6 +15,7 @@ import { envSchema } from "./config/env.schema";
       validationOptions: { abortEarly: true },
     }),
     PrismaModule,
+    EmailModule,
   ],
   controllers: [AppController],
 })
