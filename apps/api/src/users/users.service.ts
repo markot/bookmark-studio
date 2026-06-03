@@ -1,5 +1,7 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../prisma/prisma.service";
+import { hashPassword, verifyPassword } from "../auth/auth.utils";
 
 export interface UserProfile {
   id: string;
@@ -13,7 +15,10 @@ export interface UserProfile {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
 
   async getProfile(userId: string): Promise<UserProfile> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -35,5 +40,20 @@ export class UsersService {
       data: { phone: patch.phone },
     });
     return this.getProfile(user.id);
+  }
+
+  async changePassword(userId: string, current: string, next: string): Promise<{ status: "OK" }> {
+    const pepper = this.config.get<string>("argon2Pepper")!;
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException({ code: "USER_NOT_FOUND" });
+    const ok = await verifyPassword(user.passwordHash, current, pepper);
+    if (!ok) throw new UnauthorizedException({ code: "INVALID_CREDENTIALS" });
+
+    const newHash = await hashPassword(next, pepper);
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { passwordHash: newHash } }),
+      this.prisma.auditEvent.create({ data: { userId, eventType: "PASSWORD_CHANGE" } }),
+    ]);
+    return { status: "OK" };
   }
 }
