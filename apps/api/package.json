@@ -27,6 +27,7 @@
     "class-validator": "^0.15.1",
     "helmet": "^8.2.0",
     "joi": "^18.2.1",
+    "jose": "^4.15.9",
     "prisma": "^5.20.0",
     "reflect-metadata": "^0.2.2",
     "resend": "^6.12.4",
