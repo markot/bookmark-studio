@@ -10,6 +10,7 @@ import { RedisModule } from "./redis/redis.module";
 import { EmailModule } from "./email/email.module";
 import { AuthModule } from "./auth/auth.module";
 import { UsersModule } from "./users/users.module";
+import { CommonModule } from "./common/common.module";
 import { configuration } from "./config/configuration";
 import { envSchema } from "./config/env.schema";
 
@@ -31,6 +32,7 @@ import { envSchema } from "./config/env.schema";
     PrismaModule,
     RedisModule,
     EmailModule,
+    CommonModule,
     AuthModule,
     UsersModule,
   ],

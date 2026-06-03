@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../prisma/prisma.service";
 import { EmailService } from "../email/email.service";
 import { JwtService } from "./jwt.service";
+import { AuditService } from "../common/services/audit.service";
 import {
   generateOtpCode, hashOtpCode, hashPassword,
   generateRefreshToken, hashRefreshToken, verifyOtpCode,
@@ -16,6 +17,7 @@ export class AuthService {
     private readonly email: EmailService,
     private readonly config: ConfigService,
     private readonly jwt: JwtService,
+    private readonly audit: AuditService,
   ) {}
 
   async register(email: string, password: string): Promise<{ status: "OTP_SENT" }> {
@@ -35,6 +37,7 @@ export class AuthService {
         },
       });
       await this.email.sendOtp(email, code, "EMAIL_VERIFY");
+      await this.audit.record({ userId: user.id, eventType: "REGISTER", detail: { email } });
       return { status: "OTP_SENT" };
     } catch (e: any) {
       if (e?.code === "P2002") throw new ConflictException({ code: "EMAIL_TAKEN" });
@@ -65,7 +68,9 @@ export class AuthService {
       this.prisma.user.update({ where: { id: user.id }, data: { emailVerified: true } }),
     ]);
 
-    return this.issueTokens(user.id, user.email, user.plan);
+    const tokens = await this.issueTokens(user.id, user.email, user.plan);
+    await this.audit.record({ userId: user.id, eventType: "EMAIL_VERIFIED" });
+    return tokens;
   }
 
   async login(email: string, password: string, deviceLabel?: string): Promise<{ accessToken: string; refreshToken: string }> {
@@ -76,7 +81,9 @@ export class AuthService {
     if (user.status !== "ACTIVE") throw new UnauthorizedException({ code: "ACCOUNT_NOT_ACTIVE" });
     const ok = await verifyPassword(user.passwordHash, password, pepper);
     if (!ok) throw new UnauthorizedException({ code: "INVALID_CREDENTIALS" });
-    return this.issueTokens(user.id, user.email, user.plan, deviceLabel);
+    const tokens = await this.issueTokens(user.id, user.email, user.plan, deviceLabel);
+    await this.audit.record({ userId: user.id, eventType: "LOGIN" });
+    return tokens;
   }
 
   async refresh(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
