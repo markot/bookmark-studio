@@ -103,4 +103,18 @@ export class UsersService {
     ]);
     return { status: "OK" };
   }
+
+  async eraseAccount(userId: string): Promise<{ status: "OK" }> {
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } }),
+      this.prisma.bookmark.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } }),
+      this.prisma.collection.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } }),
+      this.prisma.device.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } }),
+      this.prisma.vaultKey.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } }),
+      this.prisma.user.update({ where: { id: userId }, data: { deletedAt: now } }),
+      this.prisma.auditEvent.create({ data: { userId, eventType: "GDPR_ERASURE_REQUEST" } }),
+    ]);
+    return { status: "OK" };
+  }
 }

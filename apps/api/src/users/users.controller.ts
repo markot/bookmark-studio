@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Patch, Post } from "@nestjs/common";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { AccessPayload } from "../auth/jwt.service";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
@@ -37,5 +37,11 @@ export class UsersController {
   @HttpCode(200)
   verifyEmailChange(@CurrentUser() user: AccessPayload, @Body() dto: VerifyEmailChangeDto): Promise<{ status: "OK" }> {
     return this.users.verifyEmailChange(user.sub, dto.code);
+  }
+
+  @Delete()
+  @HttpCode(200)
+  erase(@CurrentUser() user: AccessPayload): Promise<{ status: "OK" }> {
+    return this.users.eraseAccount(user.sub);
   }
 }
