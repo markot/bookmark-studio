@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../prisma/prisma.service";
 import { EmailService } from "../email/email.service";
@@ -6,6 +6,7 @@ import { JwtService } from "./jwt.service";
 import {
   generateOtpCode, hashOtpCode, hashPassword,
   generateRefreshToken, hashRefreshToken, verifyOtpCode,
+  verifyPassword, verifyRefreshToken,
 } from "./auth.utils";
 
 @Injectable()
@@ -65,6 +66,47 @@ export class AuthService {
     ]);
 
     return this.issueTokens(user.id, user.email, user.plan);
+  }
+
+  async login(email: string, password: string, deviceLabel?: string): Promise<{ accessToken: string; refreshToken: string }> {
+    const pepper = this.config.get<string>("argon2Pepper")!;
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user) throw new UnauthorizedException({ code: "INVALID_CREDENTIALS" });
+    if (!user.emailVerified) throw new UnauthorizedException({ code: "EMAIL_NOT_VERIFIED" });
+    if (user.status !== "ACTIVE") throw new UnauthorizedException({ code: "ACCOUNT_NOT_ACTIVE" });
+    const ok = await verifyPassword(user.passwordHash, password, pepper);
+    if (!ok) throw new UnauthorizedException({ code: "INVALID_CREDENTIALS" });
+    return this.issueTokens(user.id, user.email, user.plan, deviceLabel);
+  }
+
+  async refresh(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+    const pepper = this.config.get<string>("argon2Pepper")!;
+    const sessions = await this.prisma.session.findMany({
+      where: { revokedAt: null, expiresAt: { gt: new Date() } },
+      include: { user: true },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+
+    for (const s of sessions) {
+      if (await verifyRefreshToken(s.refreshTokenHash, refreshToken, pepper)) {
+        await this.prisma.session.update({ where: { id: s.id }, data: { revokedAt: new Date() } });
+        return this.issueTokens(s.user.id, s.user.email, s.user.plan, s.deviceLabel ?? undefined);
+      }
+    }
+    throw new UnauthorizedException({ code: "INVALID_REFRESH_TOKEN" });
+  }
+
+  async logout(refreshToken: string): Promise<{ status: "OK" }> {
+    const pepper = this.config.get<string>("argon2Pepper")!;
+    const sessions = await this.prisma.session.findMany({ where: { revokedAt: null } });
+    for (const s of sessions) {
+      if (await verifyRefreshToken(s.refreshTokenHash, refreshToken, pepper)) {
+        await this.prisma.session.update({ where: { id: s.id }, data: { revokedAt: new Date() } });
+        break;
+      }
+    }
+    return { status: "OK" };
   }
 
   private async issueTokens(userId: string, email: string, plan: "FREE" | "PREMIUM", deviceLabel?: string): Promise<{ accessToken: string; refreshToken: string }> {
