@@ -1,4 +1,11 @@
+node_modules
+dist
+.turbo
+.env
+.env.local
+.env.prod
+*.tsbuildinfo
+coverage
 .claude/
 .DS_Store
-node_modules/
 *.log
